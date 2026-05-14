@@ -1,0 +1,428 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ============================================================
+// Enums
+// ============================================================
+
+enum Role {
+  USER
+  ADMIN
+}
+
+enum SubscriptionTier {
+  FREE
+  PREMIUM
+}
+
+enum ToeicFormat {
+  L_R
+  FOUR_SKILLS
+}
+
+enum Skill {
+  LISTENING
+  READING
+  SPEAKING
+  WRITING
+}
+
+enum Difficulty {
+  EASY
+  MEDIUM
+  HARD
+}
+
+enum QuestionType {
+  SINGLE_CHOICE
+  MULTIPLE_CHOICE
+  FILL_IN_THE_BLANK
+}
+
+enum SessionType {
+  PRACTICE
+  FULL_TEST
+}
+
+enum SessionStatus {
+  IN_PROGRESS
+  COMPLETED
+  INTERRUPTED
+}
+
+enum AIRequestType {
+  DICTIONARY
+  EXPLANATION
+  CHAT
+}
+
+enum SecurityEventType {
+  LOGIN_SUCCESS
+  LOGIN_FAILED
+  PASSWORD_CHANGE
+  ACCOUNT_LOCKED
+  SUSPICIOUS_LOGIN
+}
+
+enum PromptType {
+  DICTIONARY
+  EXPLANATION
+  CHAT
+}
+
+enum AuditAction {
+  CREATE
+  UPDATE
+  DELETE
+  ACTIVATE
+  DEACTIVATE
+}
+
+enum MessageRole {
+  USER
+  ASSISTANT
+}
+
+// ============================================================
+// Models
+// ============================================================
+
+model User {
+  id                String           @id @default(uuid())
+  email             String           @unique
+  passwordHash      String?          @map("password_hash")
+  displayName       String?          @map("display_name")
+  avatarUrl         String?          @map("avatar_url")
+  role              Role             @default(USER)
+  subscriptionTier  SubscriptionTier @default(FREE) @map("subscription_tier")
+  preferredLanguage String           @default("vi") @map("preferred_language")
+  isActive          Boolean          @default(true) @map("is_active")
+  createdAt         DateTime         @default(now()) @map("created_at")
+  updatedAt         DateTime         @updatedAt @map("updated_at")
+  deletedAt         DateTime?        @map("deleted_at")
+
+  // Relations
+  oauthAccounts    OAuthAccount[]
+  refreshTokens    RefreshToken[]
+  sessions         Session[]
+  vocabularyEntries VocabularyEntry[]
+  flashcards       Flashcard[]
+  aiExplanations   AIExplanation[]
+  aiChatSessions   AIChatSession[]
+  aiChatMessages   AIChatMessage[]
+  aiUsageLogs      AIUsageLog[]
+  securityLogs     SecurityLog[]
+  auditLogs        AuditLog[]
+
+  @@map("users")
+}
+
+model OAuthAccount {
+  id                String   @id @default(uuid())
+  userId            String   @map("user_id")
+  provider          String
+  providerAccountId String   @unique @map("provider_account_id")
+  createdAt         DateTime @default(now()) @map("created_at")
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("oauth_accounts")
+}
+
+model RefreshToken {
+  id         String   @id @default(uuid())
+  userId     String   @map("user_id")
+  tokenHash  String   @unique @map("token_hash")
+  expiresAt  DateTime @map("expires_at")
+  isRevoked  Boolean  @default(false) @map("is_revoked")
+  ipAddress  String?  @map("ip_address")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("refresh_tokens")
+}
+
+model Passage {
+  id        String   @id @default(uuid())
+  content   String
+  imageUrl  String?  @map("image_url")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  questions Question[]
+
+  @@map("passages")
+}
+
+model Question {
+  id              String       @id @default(uuid())
+  passageId       String?      @map("passage_id")
+  toeicFormat     ToeicFormat  @map("toeic_format")
+  partNumber      Int          @map("part_number")
+  skill           Skill
+  difficulty      Difficulty
+  topic           String
+  questionType    QuestionType @map("question_type")
+  questionText    String       @map("question_text")
+  explanation     String
+  audioUrl        String?      @map("audio_url")
+  transcript      String?
+  orderInPassage  Int?         @map("order_in_passage")
+  isActive        Boolean      @default(true) @map("is_active")
+  createdAt       DateTime     @default(now()) @map("created_at")
+  updatedAt       DateTime     @updatedAt @map("updated_at")
+  deletedAt       DateTime?    @map("deleted_at")
+
+  // Relations
+  passage         Passage?        @relation(fields: [passageId], references: [id])
+  answerOptions   AnswerOption[]
+  sessionAnswers  SessionAnswer[]
+  aiExplanations  AIExplanation[]
+  aiChatSessions  AIChatSession[]
+  aiChatMessages  AIChatMessage[]
+
+  @@index([partNumber, difficulty, skill, isActive], name: "idx_question_filter")
+  @@map("questions")
+}
+
+model AnswerOption {
+  id         String  @id @default(uuid())
+  questionId String  @map("question_id")
+  label      String
+  content    String
+  isCorrect  Boolean @default(false) @map("is_correct")
+
+  // Relations
+  question Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@map("answer_options")
+}
+
+model Session {
+  id                String        @id @default(uuid())
+  userId            String        @map("user_id")
+  sessionType       SessionType   @map("session_type")
+  toeicFormat       ToeicFormat   @map("toeic_format")
+  selectedParts     Int[]         @map("selected_parts")
+  totalQuestions    Int           @default(0) @map("total_questions")
+  correctCount      Int           @default(0) @map("correct_count")
+  incorrectCount    Int           @default(0) @map("incorrect_count")
+  accuracyPercentage Float        @default(0) @map("accuracy_percentage")
+  timeTakenSeconds  Int           @default(0) @map("time_taken_seconds")
+  status            SessionStatus @default(IN_PROGRESS)
+  startedAt         DateTime      @default(now()) @map("started_at")
+  completedAt       DateTime?     @map("completed_at")
+  expiresAt         DateTime?     @map("expires_at")
+  timeLimitSeconds  Int?          @map("time_limit_seconds")
+  elapsedSeconds    Int           @default(0) @map("elapsed_seconds")
+  checkpointData    Json?         @map("checkpoint_data")
+
+  // Relations
+  user    User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  answers SessionAnswer[]
+
+  @@index([userId, status, startedAt], name: "idx_session_user_status")
+  @@map("sessions")
+}
+
+model SessionAnswer {
+  id              String    @id @default(uuid())
+  sessionId       String    @map("session_id")
+  questionId      String    @map("question_id")
+  selectedAnswer  String?   @map("selected_answer")
+  isCorrect       Boolean   @default(false) @map("is_correct")
+  timeSpentSeconds Int      @default(0) @map("time_spent_seconds")
+  idempotencyKey  String    @unique @map("idempotency_key")
+  answeredAt      DateTime  @default(now()) @map("answered_at")
+
+  // Relations
+  session  Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  question Question @relation(fields: [questionId], references: [id])
+
+  @@unique([sessionId, questionId], name: "uq_session_question")
+  @@map("session_answers")
+}
+
+model VocabularyEntry {
+  id               String    @id @default(uuid())
+  userId           String    @map("user_id")
+  word             String
+  normalizedWord   String    @map("normalized_word")
+  definitionEn     String    @map("definition_en")
+  definitionVi     String    @map("definition_vi")
+  pronunciationIpa String    @map("pronunciation_ipa")
+  partOfSpeech     String    @map("part_of_speech")
+  exampleSentences String[]  @map("example_sentences")
+  synonyms         String[]
+  antonyms         String[]
+  savedAt          DateTime  @default(now()) @map("saved_at")
+
+  // Relations
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  flashcard Flashcard?
+
+  @@unique([userId, normalizedWord], name: "uq_user_normalized_word")
+  @@map("vocabulary_entries")
+}
+
+model Flashcard {
+  id                String    @id @default(uuid())
+  vocabularyEntryId String    @unique @map("vocabulary_entry_id")
+  userId            String    @map("user_id")
+  nextReviewDate    DateTime  @map("next_review_date") @db.Date
+  intervalDays      Int       @default(1) @map("interval_days")
+  easeFactor        Float     @default(2.5) @map("ease_factor")
+  repetitionCount   Int       @default(0) @map("repetition_count")
+  lastReviewedAt    DateTime? @map("last_reviewed_at")
+
+  // Relations
+  vocabularyEntry VocabularyEntry @relation(fields: [vocabularyEntryId], references: [id], onDelete: Cascade)
+  user            User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, nextReviewDate], name: "idx_flashcard_user_review")
+  @@map("flashcards")
+}
+
+model AIDictionaryCache {
+  id         String   @id @default(uuid())
+  wordKey    String   @unique @map("word_key")
+  resultData Json     @map("result_data")
+  cachedAt   DateTime @default(now()) @map("cached_at")
+  expiresAt  DateTime @map("expires_at")
+
+  @@map("ai_dictionary_cache")
+}
+
+model AIExplanation {
+  id              String   @id @default(uuid())
+  questionId      String   @map("question_id")
+  userId          String   @map("user_id")
+  explanationText String   @map("explanation_text")
+  tokenCount      Int      @default(0) @map("token_count")
+  isFlagged       Boolean  @default(false) @map("is_flagged")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  // Relations
+  question Question @relation(fields: [questionId], references: [id])
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("ai_explanations")
+}
+
+model AIChatSession {
+  id            String    @id @default(uuid())
+  questionId    String    @map("question_id")
+  userId        String    @map("user_id")
+  startedAt     DateTime  @default(now()) @map("started_at")
+  lastMessageAt DateTime? @map("last_message_at")
+  isActive      Boolean   @default(true) @map("is_active")
+
+  // Relations
+  question Question       @relation(fields: [questionId], references: [id])
+  user     User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages AIChatMessage[]
+
+  @@map("ai_chat_sessions")
+}
+
+model AIChatMessage {
+  id            String      @id @default(uuid())
+  chatSessionId String      @map("chat_session_id")
+  questionId    String      @map("question_id")
+  userId        String      @map("user_id")
+  role          MessageRole
+  content       String
+  tokenCount    Int         @default(0) @map("token_count")
+  createdAt     DateTime    @default(now()) @map("created_at")
+
+  // Relations
+  chatSession AIChatSession @relation(fields: [chatSessionId], references: [id], onDelete: Cascade)
+  question    Question      @relation(fields: [questionId], references: [id])
+  user        User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("ai_chat_messages")
+}
+
+model AIUsageLog {
+  id           String        @id @default(uuid())
+  userId       String        @map("user_id")
+  requestType  AIRequestType @map("request_type")
+  tokenCount   Int           @default(0) @map("token_count")
+  aiProvider   String        @map("ai_provider")
+  createdAt    DateTime      @default(now()) @map("created_at")
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt], name: "idx_ai_usage_user_date")
+  @@map("ai_usage_logs")
+}
+
+model SecurityLog {
+  id        String            @id @default(uuid())
+  userId    String?           @map("user_id")
+  eventType SecurityEventType @map("event_type")
+  ipAddress String?           @map("ip_address")
+  userAgent String?           @map("user_agent")
+  metadata  Json?
+  createdAt DateTime          @default(now()) @map("created_at")
+
+  // Relations
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@map("security_logs")
+}
+
+model AIPromptConfig {
+  id             String     @id @default(uuid())
+  promptType     PromptType @map("prompt_type")
+  version        Int
+  promptTemplate String     @map("prompt_template")
+  isActive       Boolean    @default(false) @map("is_active")
+  createdBy      String     @map("created_by")
+  createdAt      DateTime   @default(now()) @map("created_at")
+  activatedAt    DateTime?  @map("activated_at")
+
+  @@map("ai_prompt_configs")
+}
+
+model FeatureFlag {
+  id          String   @id @default(uuid())
+  flagKey     String   @unique @map("flag_key")
+  isEnabled   Boolean  @default(false) @map("is_enabled")
+  config      Json?
+  description String?
+  updatedAt   DateTime @updatedAt @map("updated_at")
+  updatedBy   String?  @map("updated_by")
+
+  @@map("feature_flags")
+}
+
+model AuditLog {
+  id          String      @id @default(uuid())
+  actorId     String      @map("actor_id")
+  entityType  String      @map("entity_type")
+  entityId    String      @map("entity_id")
+  action      AuditAction
+  beforeState Json?       @map("before_state")
+  afterState  Json?       @map("after_state")
+  ipAddress   String?     @map("ip_address")
+  createdAt   DateTime    @default(now()) @map("created_at")
+
+  // Relations
+  actor User @relation(fields: [actorId], references: [id])
+
+  @@map("audit_logs")
+}
